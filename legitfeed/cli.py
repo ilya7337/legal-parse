@@ -1,10 +1,19 @@
 """CLI: управление пайплайном, аудитом и датасетом.
 
+Все данные обрабатываются in-memory и сохраняются только в БД.
+Никаких промежуточных файлов.
+
 Пример:
-    python -m legitfeed.cli demo
-    python -m legitfeed.cli audit
-    python -m legitfeed.cli run-all --offline
-    python -m legitfeed.cli serve
+    python -m legitfeed.cli init
+    python -m legitfeed.cli collect --all        # все источники
+    python -m legitfeed.cli collect --pages      # только страницы
+    python -m legitfeed.cli collect --crawl      # только краулер
+    python -m legitfeed.cli collect --rss        # только RSS-фиды
+    python -m legitfeed.cli collect --api        # только API
+    python -m legitfeed.cli collect --datasets   # только готовые датасеты
+    python -m legitfeed.cli detect
+    python -m legitfeed.cli dataset
+    python -m legitfeed.cli status
 """
 
 from __future__ import annotations
@@ -13,6 +22,12 @@ import argparse
 import json
 import os
 import sys
+
+# UTF-8 для Windows console
+if sys.platform == "win32":
+    import codecs
+    sys.stdout = codecs.getwriter("utf-8")(sys.stdout.buffer, "strict")
+    sys.stderr = codecs.getwriter("utf-8")(sys.stderr.buffer, "strict")
 
 from config.settings import get_settings, reset_settings_cache
 
@@ -43,7 +58,6 @@ def cmd_init(args) -> int:
     _print(
         {
             "database": settings.database_url,
-            "data_dir": str(settings.data_dir),
             "sources": len(registry),
             "summary": repo.summary(),
         }
@@ -60,34 +74,51 @@ def cmd_audit(args) -> int:
     for a in audits:
         status = "ALLOWED" if a.allowed else "DENIED"
         print(f"[{status}] {a.source_id}: " + ("; ".join(a.reasons) or "ok"))
-    print(f"\nОтчёт: {pipeline._artifacts.get('legal_audit_md')}")
     return 0
 
 
 def cmd_collect(args) -> int:
+    """Полный пайплайн для выбранных источников: collect → clean → detect → dataset."""
     settings = _configure(args)
     from legitfeed.pipeline.runner import Pipeline
 
-    pipeline = Pipeline(settings=settings)
-    items, _audits, stats = pipeline.stage_collect_all()
-    _print(stats)
-    print(f"\nСохранено сырых записей (фиды+API+страницы+датасеты): {len(items)} -> {pipeline._artifacts.get('raw_items')}")
-    return 0
+    # Определяем, что собирать
+    types = []
+    if args.all:
+        types = ["rss", "api", "pages", "datasets", "crawl"]
+    else:
+        if args.rss:
+            types.append("rss")
+        if args.api:
+            types.append("api")
+        if args.pages:
+            types.append("pages")
+        if args.datasets:
+            types.append("datasets")
+        if args.crawl:
+            types.append("crawl")
 
-
-def cmd_clean(args) -> int:
-    settings = _configure(args)
-    from legitfeed.models import RawItem
-    from legitfeed.pipeline.runner import Pipeline
-
-    pipeline = Pipeline(settings=settings)
-    raw = pipeline._load_jsonl(settings.path("raw") / "raw_items.jsonl", RawItem)
-    if not raw:
-        print("Нет сырых данных. Сначала выполните: collect", file=sys.stderr)
+    if not types:
+        print("Укажите хотя бы один источник: --all, --rss, --api, --pages, --datasets, --crawl", file=sys.stderr)
         return 1
-    _docs, stats = pipeline.stage_clean(raw)
-    _print(stats)
-    return 0
+
+    pipeline = Pipeline(settings=settings)
+    result = pipeline.run(
+        stages=("audit", "collect", "clean", "detect", "dataset"),
+        strict_audit=not args.not_strict,
+        live_callback=_live_callback,
+        collect_types=types,
+    )
+
+    print("\n" + "=" * 60)
+    print(f"  LegitFeed — полный пайплайн ({', '.join(types)})")
+    print("=" * 60)
+
+    _print_summary(result)
+    _print_anomalies(result)
+    _print_denied(result)
+
+    return 0 if (result.dataset and result.dataset.report.passed) else 2
 
 
 def cmd_detect(args) -> int:
@@ -97,44 +128,13 @@ def cmd_detect(args) -> int:
     pipeline = Pipeline(settings=settings)
     docs = pipeline.repo.load_documents()
     if not docs:
-        print("Нет очищенных документов. Сначала: clean", file=sys.stderr)
+        print("Нет документов. Сначала: collect", file=sys.stderr)
         return 1
     records, stats = pipeline.stage_detect(docs)
     _print(stats)
     print("\nТоп-5 аномалий с объяснением:")
     for rec in sorted(records, key=lambda r: -r.score)[:5]:
         print(f"  {rec.doc_id} score={rec.score}: {rec.explanation}")
-    return 0
-
-
-def cmd_crawl(args) -> int:
-    """Многостраничный краулинг на Scrapy (опционально, robots.txt соблюдается)."""
-    from legitfeed.crawl.spider import ScrapyUnavailableError, run_crawl
-
-    try:
-        items = run_crawl(
-            args.start_urls,
-            article_css=args.article_css,
-            title_css=args.title_css,
-            body_css=args.body_css,
-            next_css=args.next_css,
-            max_pages=args.max_pages,
-            allowed_domains=args.allowed_domains or None,
-        )
-    except ScrapyUnavailableError as exc:
-        print(exc, file=sys.stderr)
-        return 1
-
-    settings = _configure(args)
-    out = settings.path("raw") / "crawl_items.jsonl"
-    with out.open("w", encoding="utf-8") as f:
-        for item in items:
-            f.write(json.dumps(item, ensure_ascii=False) + "\n")
-    _print({"collected": len(items), "saved_to": str(out), "sample": items[:3]})
-    print(
-        "Заметка: robots.txt соблюдался Scrapy автоматически. Для включения в датасет "
-        "добавьте источник в config/sources.yaml и импортируйте через конвейер."
-    )
     return 0
 
 
@@ -146,7 +146,7 @@ def cmd_dataset(args) -> int:
     pipeline = Pipeline(settings=settings)
     docs = pipeline.repo.load_documents()
     if not docs:
-        print("Нет документов. Сначала: clean", file=sys.stderr)
+        print("Нет документов. Сначала: collect", file=sys.stderr)
         return 1
     anomalies = [
         AnomalyRecord(**{k: v for k, v in a.items() if k in AnomalyRecord.model_fields})
@@ -155,15 +155,6 @@ def cmd_dataset(args) -> int:
     bundle = pipeline.stage_dataset(docs, anomalies)
     _print(bundle.summary())
     return 0 if bundle.report.passed else 2
-
-
-def cmd_run_all(args) -> int:
-    settings = _configure(args)
-    from legitfeed.pipeline.runner import Pipeline
-
-    result = Pipeline(settings=settings).run(strict_audit=not args.not_strict)
-    _print(result.summary())
-    return 0 if (result.dataset and result.dataset.report.passed) else 2
 
 
 def _seed_robots_cache(settings) -> None:
@@ -180,7 +171,6 @@ def _seed_robots_cache(settings) -> None:
         "https://habr.com/robots.txt": "habr_robots.txt",
         "https://pythoninsider.blogspot.com/robots.txt": "arxiv_robots.txt",
         "https://arxiv.org/robots.txt": "arxiv_robots.txt",
-        # API / HTML-источники (разрешено всё — публичные ресурсы)
         "https://api.github.com/robots.txt": "allow_all_robots.txt",
         "http://hn.algolia.com/robots.txt": "allow_all_robots.txt",
         "https://gitlab.com/robots.txt": "allow_all_robots.txt",
@@ -194,6 +184,90 @@ def _seed_robots_cache(settings) -> None:
         )
 
 
+def _print_summary(result) -> None:
+    """Компактная сводка результатов пайплайна."""
+    s = result.stages
+    print(f"\n{'-' * 60}")
+
+    if 'audit' in s:
+        audit = s['audit']
+        print(f"  ПРАВОВОЙ АУДИТ: {audit['total']} источников -> "
+              f"{audit['allowed']} разрешено, {audit['denied']} запрещено")
+        if audit.get('reasons_denied'):
+            for source_id, reasons in audit['reasons_denied'].items():
+                print(f"    ✗ {source_id}: " + "; ".join(reasons))
+
+    if 'collect' in s:
+        c = s['collect']
+        print(f"  СБОР: {c['total_items']} записей "
+              f"(фиды: {c.get('feeds', {}).get('total_items', 0)}, "
+              f"API: {c.get('apis', {}).get('total_items', 0)}, "
+              f"страницы: {c.get('pages', {}).get('total_items', 0)}, "
+              f"датасеты: {c.get('datasets', {}).get('total_items', 0)}, "
+              f"краулер: {c.get('crawl', {}).get('total_items', 0)})")
+
+    if 'clean' in s:
+        print(f"  ОЧИСТКА: {s['clean']['cleaned']} документов "
+              f"(отброшено: {s['clean']['dropped_short']}, "
+              f"ПДн: {s['clean']['pii_masked']})")
+
+    if 'detect' in s:
+        print(f"  АНАЛИЗ: {s['detect']['total']} документов -> "
+              f"{s['detect']['anomalies']} аномалий "
+              f"(средний score: {s['detect']['avg_score']:.2f})")
+
+    if result.dataset:
+        ds = result.dataset
+        print(f"  ДАТАСЕТ: {len(ds.rows)} строк")
+        print(f"  ВАЛИДАЦИЯ: {'OK' if ds.report.passed else 'FAILED'}")
+
+    print(f"{'-' * 60}")
+
+
+def _print_anomalies(result) -> None:
+    """Топ-5 аномалий с полным объяснением."""
+    if not result.dataset:
+        return
+    top = sorted(result.dataset.rows, key=lambda r: -r.anomaly_score)[:5]
+    for row in top:
+        if row.anomaly_score > 0:
+            print(f"  ! {row.title[:50]:<50} score={row.anomaly_score:.1f}")
+            # Полное объяснение без обрезки
+            print(f"    -> {row.anomaly_reasons}")
+
+
+def _print_denied(result) -> None:
+    """Отклонённые источники с подробными причинами."""
+    denied = [a for a in result.audits if not a.allowed]
+    if denied:
+        print(f"\n  ИСТОЧНИКИ ОТКЛОНЕНЫ ({len(denied)}):")
+        for a in denied:
+            print(f"\n    ✗ {a.source_id}")
+            if a.robots_url:
+                print(f"      robots.txt: {a.robots_url}")
+            if a.robots_status:
+                print(f"      статус: HTTP {a.robots_status}")
+            if a.robots_allowed_paths:
+                for path, allowed in a.robots_allowed_paths.items():
+                    status = "✓ разрешено" if allowed else "✗ запрещено"
+                    print(f"      {status}: {path}")
+            if a.tos_verdict and a.tos_verdict != "unknown":
+                print(f"      ToS-вердикт: {a.tos_verdict}")
+            if a.reasons:
+                for reason in a.reasons:
+                    print(f"      → {reason}")
+            if not a.reasons:
+                print(f"      → причина не указана")
+
+
+def _live_callback(url, status, title) -> None:
+    """Live-отчёт: печатает статус после каждого собранного документа."""
+    icon = {"collected": "+", "skipped": "~", "failed": "!"}.get(status, "?")
+    title_short = (title or "")[:40]
+    url_short = (url or "")[:60]
+    print(f"  {icon} [{status:>9}] {title_short:<42} {url_short}")
+
+
 def cmd_demo(args) -> int:
     """Полная демонстрация на встроенных фикстурах, без сети."""
     os.environ["LEGITFEED_OFFLINE"] = "true"
@@ -203,35 +277,19 @@ def cmd_demo(args) -> int:
 
     from legitfeed.pipeline.runner import Pipeline
 
-    # strict_audit=False: демонстрация собирает и неодобренный источник, чтобы показать,
-    # как работает отказ. В проде strict_audit=True (по умолчанию).
-    result = Pipeline(settings=settings).run(strict_audit=False)
+    result = Pipeline(settings=settings).run(
+        strict_audit=False,
+        live_callback=_live_callback,
+        collect_types=["rss", "api", "pages", "datasets", "crawl"],
+    )
 
-    print("=" * 78)
-    print("  LegitFeed DEMO — полный пайплайн на встроенных фикстурах")
-    print("=" * 78)
-    for stage_name, stage_stats in result.stages.items():
-        if stage_name.startswith("run_"):
-            continue
-        print(f"\n[{stage_name.upper()}]")
-        print(json.dumps(stage_stats, ensure_ascii=False, indent=2, default=str))
+    print("\n" + "=" * 60)
+    print("  LegitFeed — полный пайплайн (фикстуры)")
+    print("=" * 60)
 
-    print("\n" + "=" * 78)
-    print("  ИТОГ")
-    print("=" * 78)
-    _print(result.summary())
-
-    if result.dataset:
-        print("\nПримеры аномалий с объяснением:")
-        for row in sorted(result.dataset.rows, key=lambda r: -r.anomaly_score)[:3]:
-            print(f"  - {row.title[:60]!r}: score={row.anomaly_score}")
-            print(f"    {row.anomaly_reasons[:400]}")
-
-    denied = [a for a in result.audits if not a.allowed]
-    if denied:
-        print("\nИсточники, отклонённые правовым аудитом (не собирались):")
-        for a in denied:
-            print(f"  - {a.source_id}: {'; '.join(a.reasons)}")
+    _print_summary(result)
+    _print_anomalies(result)
+    _print_denied(result)
 
     return 0 if (result.dataset and result.dataset.report.passed) else 2
 
@@ -273,20 +331,19 @@ def build_parser() -> argparse.ArgumentParser:
     common(sub.add_parser("init", help="создать схему БД и зарегистрировать источники"))
     p_audit = common(sub.add_parser("audit", help="правовой аудит источников"))
     p_audit.add_argument("--not-strict", action="store_true", help="не требовать аудит источника")
-    common(sub.add_parser("collect", help="легитимный сбор фидов"))
-    common(sub.add_parser("clean", help="очистка сырых данных"))
+
+    # collect с выбором источников
+    p_collect = common(sub.add_parser("collect", help="полный пайплайн для выбранных источников"))
+    p_collect.add_argument("--not-strict", action="store_true", help="не требовать аудит источника")
+    p_collect.add_argument("--all", action="store_true", help="все источники (rss + api + pages + datasets + crawl)")
+    p_collect.add_argument("--rss", action="store_true", help="только RSS-фиды")
+    p_collect.add_argument("--api", action="store_true", help="только API")
+    p_collect.add_argument("--pages", action="store_true", help="только HTML-страницы")
+    p_collect.add_argument("--datasets", action="store_true", help="только готовые датасеты")
+    p_collect.add_argument("--crawl", action="store_true", help="только краулер (паук по домену)")
+
     common(sub.add_parser("detect", help="детекция и объяснение аномалий"))
     common(sub.add_parser("dataset", help="собрать и провалидировать датасет"))
-    p_crawl = sub.add_parser("crawl", help="многостраничный краулинг на Scrapy")
-    p_crawl.add_argument("start_urls", nargs="+")
-    p_crawl.add_argument("--article-css", default="article a::attr(href)")
-    p_crawl.add_argument("--title-css", default="h1::text")
-    p_crawl.add_argument("--body-css", default="article p::text")
-    p_crawl.add_argument("--next-css", default="")
-    p_crawl.add_argument("--max-pages", type=int, default=5)
-    p_crawl.add_argument("--allowed-domains", nargs="*")
-    p_run = common(sub.add_parser("run-all", help="весь пайплайн"))
-    p_run.add_argument("--not-strict", action="store_true")
 
     sub.add_parser("demo", help="демонстрация на встроенных фикстурах (offline)")
     common(sub.add_parser("status", help="статус БД и последние прогоны"))
@@ -307,11 +364,8 @@ COMMANDS = {
     "init": cmd_init,
     "audit": cmd_audit,
     "collect": cmd_collect,
-    "clean": cmd_clean,
     "detect": cmd_detect,
     "dataset": cmd_dataset,
-    "crawl": cmd_crawl,
-    "run-all": cmd_run_all,
     "demo": cmd_demo,
     "status": cmd_status,
     "serve": cmd_serve,

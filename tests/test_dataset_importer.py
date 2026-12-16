@@ -35,7 +35,7 @@ def test_parse_json_dict_with_list():
 
 def test_to_raw_item_mapping():
     spec = DatasetSpec(
-        source_id="ds", source_type="local", path="x.csv", fmt="csv",
+        source_id="ds", source_type="url", path="https://e.org/data.csv", fmt="csv",
         fields=FieldMap(title="title", text="text", url="url", author="author"),
     )
     row = {"title": "T", "text": "A long enough text", "url": "https://e.org/1", "author": "A"}
@@ -46,27 +46,16 @@ def test_to_raw_item_mapping():
 
 
 def test_to_raw_item_synthesizes_url():
-    spec = DatasetSpec(source_id="ds", source_type="local", path="x.csv",
+    spec = DatasetSpec(source_id="ds", source_type="url", path="https://e.org/data.csv",
                        fmt="csv", fields=FieldMap(title="title", text="text"))
     item = to_raw_item({"title": "T", "text": "A long enough text"}, _src(), spec)
     assert item.link.startswith("https://ds.invalid/")
     assert item.content_hash
 
 
-def test_importer_local_csv_offline(tmp_settings, policy):
-    spec = DatasetSpec(source_id="ds", source_type="local",
-                       path="tests/fixtures/dataset_articles.csv", fmt="csv",
-                       fields=FieldMap(title="title", text="text", url="url", author="author"))
-    importer = DatasetImporter(settings=tmp_settings, policy=policy)
-    items, audit, stats = importer.collect_one(spec, _src())
-    assert audit.allowed is True
-    assert len(items) == 3
-    assert items[0].license == "CC BY 4.0"
-
-
 def test_importer_denies_without_license(tmp_settings, policy):
-    spec = DatasetSpec(source_id="ds", source_type="local",
-                       path="tests/fixtures/dataset_articles.csv", fmt="csv")
+    spec = DatasetSpec(source_id="ds", source_type="url",
+                       path="https://e.org/data.csv", fmt="csv")
     importer = DatasetImporter(settings=tmp_settings, policy=policy)
     items, audit, stats = importer.collect_one(spec, _src(license="", approved_by="", approved_at=""))
     assert audit.allowed is False

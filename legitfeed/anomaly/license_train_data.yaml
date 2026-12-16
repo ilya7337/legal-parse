@@ -1,0 +1,144 @@
+# Обучающие данные для классификатора лицензий.
+#
+# Категории:
+#   0 = allowed (разрешено собирать)
+#   1 = restricted (ограничено, нужны условия)
+#   2 = forbidden (запрещено)
+#   3 = unknown (не определена)
+#
+# Тексты — реальные или реалистичные фрагменты ToS/лицензий.
+
+texts:
+  # === allowed (label=0) ===
+
+  # MIT License
+  - "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the Software), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software."
+
+  # Apache 2.0
+  - "Licensed under the Apache License, Version 2.0 (the License); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0. Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an AS IS BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied."
+
+  # CC BY 4.0
+  - "This work is licensed under the Creative Commons Attribution 4.0 International License. You are free to share and adapt the material for any purpose, even commercially, as long as appropriate credit is given."
+
+  # Public Domain / CC0
+  - "This is a free-to-use dataset available under CC0 1.0 Universal. No restrictions on use, modification, or distribution. Attribution is not required but appreciated."
+
+  # Open Data Commons
+  - "This database is licensed under the Open Database License (ODbL). You are free to copy, distribute, transmit and adapt it. Commercial use is permitted."
+
+  # BSD 2-Clause
+  - "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: 1. Redistributions of source code must retain the above copyright notice."
+
+  # Creative Commons Attribution
+  - "CC BY 4.0: This license lets others distribute, remix, tweak, and build upon your work, even commercially, as long as they credit you for the original creation."
+
+  # GitHub Terms (public repos)
+  - "Public repositories on GitHub are freely accessible. Users may view, download, and use content from public repositories in accordance with the applicable license specified by the repository owner."
+
+  # Python PEPs
+  - "PEPs are in the public domain and may be reproduced or distributed in any medium, commercially or non-commercially, without prior permission or copyright notice."
+
+  # arXiv API
+  - "The arXiv API is freely available for use. Users may access and retrieve metadata and abstracts from arXiv for research and educational purposes without restriction."
+
+  # Hacker News
+  - "Hacker News content is available under CC BY 2.5. You may use the content for any purpose as long as you provide attribution to Y Combinator and Hacker News."
+
+  # === allowed (label=0) — русский язык ===
+
+  # CC BY 4.0
+  - "Данная работа лицензирована по лицензии Creative Commons Attribution 4.0 International. Вы можете свободно делиться и адаптировать материал для любых целей, включая коммерческие, при условии указания авторства."
+
+  # MIT License
+  - "Разрешается бесплатное использование, копирование, изменение, слияние, публикация, распространение, сублицензирование и/или продажа копий Программного обеспечения. Лицензия не требует дополнительных ограничений."
+
+  # Public Domain
+  - "Данный набор данных находится в общественном достоянии. Запреты на использование, изменение или распространение отсутствуют. Указание авторства не требуется, но приветствуется."
+
+  # Apache 2.0
+  - "Лицензия Apache 2.0 разрешает использование, модификацию и распространение программного обеспечения при условии сохранения уведомления об авторских правах и лицензии."
+
+  # Open Data Commons
+  - "База данных лицензирована по лицензии Open Database License (ODbL). Вы можете свободно копировать, распространять и изменять её. Коммерческое использование разрешено."
+
+  # BSD 3-Clause
+  - "Распространение и использование в исходном и бинарном виде разрешены при сохранении уведомления об авторских правах. Изменения должны быть отмечены."
+
+  # GNU FDL
+  - "Документация распространяется по лицензии GNU Free Documentation License. Вы можете свободно копировировать и распространять документацию при условии сохранения авторства."
+
+  # Creative Commons Zero
+  - "Автор отказался от всех прав на произведение в соответствии с CC0 1.0 Universal. Произведение находится в общественном достоянии и может использоваться без ограничений."
+
+  # GitHub Public Repos
+  - "Публичные репозитории на GitHub свободно доступны для просмотра, загрузки и использования в соответствии с лицензией, указанной владельцем репозитория."
+
+  # OpenStreetMap
+  - "Данные OpenStreetMap доступны по лицензии Open Database License. Коммерческое использование разрешено при условии указания авторства и распространения производных работ на тех же условиях."
+
+  # === restricted (label=1) — русский язык ===
+
+  # CC BY-NC
+  - "Данная работа лицензирована по лицензии Creative Commons Attribution-NonCommercial 4.0. Запрещается коммерческое использование материала без предварительного письменного разрешения правообладателя."
+
+  # CC BY-SA
+  - "Лицензия Creative Commons Attribution-ShareAlike 4.0 разрешает адаптацию и модификацию материала. Производные работы должны распространяться на той же лицензии, что и оригинал."
+
+  # GPL 3.0
+  - "GNU General Public License v3.0 разрешает копирование и распространение программного обеспечения при условии сохранения лицензии и указания изменений в исходном коде."
+
+  # Wikimedia
+  - "Контент Wikimedia Foundation доступен по лицензии CC BY-SA 3.0. Коммерческое использование может требовать дополнительных разрешений от правообладателей."
+
+  # Data.gov
+  - "Наборы данных Data.gov предоставляются в соответствии с политикой открытых данных. Некоторые наборы данных могут иметь дополнительные ограничения на использование."
+
+  # Kaggle
+  - "Наборы данных Kaggle подпадают под условия обслуживания платформы. Некоторые наборы данных могут иметь дополнительные лицензионные ограничения, установленные создателем."
+
+  # OpenStreetMap ToS
+  - "Использование данных OpenStreetMap разрешено по лицензии ODbL. Коммерческое использование допускается при условии указания авторства и распространения изменений."
+
+  # === forbidden (label=2) — русский язык ===
+
+  # Proprietary
+  - "Все права защищены. Данное программное обеспечение и документация являются собственностью компании. Несанкционированное копирование, распространение или модификация строго запрещены."
+
+  # No scraping
+  - "Пользователям запрещено использовать автоматизированные средства для доступа, извлечения или копирования контента с данного сайта. Парсинг, краулинг или майнинг данных строго запрещены."
+
+  # Copyright
+  - "Контент на данном сайте защищён авторским правом издателя. Никакая часть публикации не может быть воспроизведена или распространена без предварительного письменного разрешения."
+
+  # Terms of Service
+  - "Используя данный сервис, вы соглашаетесь не использовать автоматизированные инструменты для извлечения данных. Нарушение политики приведёт к немедленной блокировке и возможному судебному разбирательству."
+
+  # Restricted API
+  - "Данный API предназначен только для внутреннего использования. Несанкционированный доступ, извлечение данных или распространение ответов API строго запрещены."
+
+  # === unknown (label=3) — русский язык ===
+
+  # Unclear license
+  - "Данный контент предоставляется без гарантий. Условия использования явно не указаны. Для получения разрешения на использование материала свяжитесь с автором."
+
+  # No license specified
+  - "Весь контент на данном сайте предназначен только для информационных целей. Лицензия на воспроизведение или распространение не предоставлена без явного письменного согласия."
+
+  # Ambiguous terms
+  - "Некоторые материалы могут быть свободно доступны, в то время как другие требуют разрешения. Пользователям следует обращаться к отдельным страницам для получения информации о лицензировании."
+
+  # Legacy content
+  - "Данный контент был опубликован до введения текущей лицензионной политики. Права на использование могут варьироваться. Обратитесь к нам для уточнения по конкретным материалам."
+
+  # No license page
+  - "Мы не указываем лицензию для контента на данном сайте. Все права защищены, если явно не указано иное. Для использования материалов свяжитесь с нами."
+
+metadata:
+  description: "Обучающие данные для классификатора лицензий"
+  n_allowed: 20
+  n_restricted: 8
+  n_forbidden: 5
+  n_unknown: 5
+  total: 38
+  language: "en/ru mixed"
+  updated: "2026-12-02"

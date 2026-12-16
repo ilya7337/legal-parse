@@ -1,4 +1,4 @@
-"""Сборка датасета: разметка + сплиты + экспорт JSONL/CSV + Data Card."""
+"""Сборка датасета: разметка + экспорт JSONL/CSV + Data Card."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 from config.settings import Settings, get_settings
-from legitfeed.dataset.labeling import assign_splits, label_document, split_ratios
+from legitfeed.dataset.labeling import label_document
 from legitfeed.dataset.validation import (
     ValidationReport,
     dataframe_to_records,
@@ -40,7 +40,7 @@ def build_rows(
     anomalies: list[AnomalyRecord],
     settings: Settings | None = None,
 ) -> list[DatasetRow]:
-    """Применить разметку и сплиты, вернуть строки датасета."""
+    """Применить разметку, вернуть строки датасета."""
     s = settings or get_settings()
     anomaly_map = {a.doc_id: a for a in anomalies}
 
@@ -60,11 +60,6 @@ def build_rows(
             "; ".join(label.reasons),
         )
 
-    train_r, val_r, test_r = split_ratios(s)
-    splits = assign_splits(
-        keep, train_ratio=train_r, val_ratio=val_r, test_ratio=test_r, seed=s.random_seed
-    )
-
     rows: list[DatasetRow] = []
     for doc in keep:
         anomaly = anomaly_map.get(doc.doc_id)
@@ -83,7 +78,7 @@ def build_rows(
                 label_confidence=confidence,
                 anomaly_score=anomaly.score if anomaly else 0.0,
                 anomaly_reasons=reasons,
-                split=splits.get(doc.doc_id, "train"),
+                split="all",
                 license=doc.license,
                 license_url=doc.license_url,
                 snapshot_at=doc.snapshot_at,
@@ -114,24 +109,12 @@ def export(df: pd.DataFrame, out_dir: Path) -> dict[str, Path]:
     df.to_csv(csv, index=False, encoding="utf-8-sig")
     paths["csv"] = csv
 
-    # Per-split файлы — удобно для тренеров
-    for split in ("train", "val", "test"):
-        subset = df[df["split"] == split]
-        if subset.empty:
-            continue
-        split_path = out_dir / f"{split}.jsonl"
-        with split_path.open("w", encoding="utf-8") as f:
-            for rec in dataframe_to_records(subset):
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        paths[split] = split_path
-
     metadata = {
         "name": "legitfeed-open-feed-corpus",
         "version": date_tag,
         "rows": len(df),
         "columns": list(df.columns),
         "license_note": "Каждая строка содержит license/license_url источника",
-        "splits": {s: int((df["split"] == s).sum()) for s in ("train", "val", "test")},
         "labels": {k: int(v) for k, v in df["label"].value_counts().items()},
         "topics": {k: int(v) for k, v in df["topic_label"].value_counts().items()},
     }
@@ -182,7 +165,7 @@ def dataset_card(df: pd.DataFrame, report: ValidationReport) -> str:
         "label_confidence": "уверенность метки [0..1]",
         "anomaly_score": "суммарный вес сработавших правил",
         "anomaly_reasons": "объяснение разметки/аномалии на естественном языке",
-        "split": "train/val/test",
+        "split": "all (единый файл)",
         "license": "лицензия источника",
         "license_url": "ссылка на лицензию",
         "snapshot_at": "время снимка (provenance)",
@@ -193,7 +176,6 @@ def dataset_card(df: pd.DataFrame, report: ValidationReport) -> str:
         "",
         "## Распределение",
         f"* Строк: **{stats.get('rows', 0)}**",
-        f"* Сплиты: {stats.get('by_split')}",
         f"* Метки: {stats.get('by_label')}",
         f"* Темы: {stats.get('by_topic')}",
         f"* Языки: {stats.get('by_language')}",

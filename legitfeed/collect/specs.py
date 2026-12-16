@@ -130,15 +130,21 @@ class PageSpec(BaseModel):
 
 class DatasetSpec(BaseModel):
     source_id: str
-    source_type: Literal["local", "url", "huggingface"] = "local"
-    path: str = ""      # local: путь к файлу; url: URL файла
-    name: str = ""      # huggingface: имя датасета
-    split: str = "train"
+    source_type: Literal["url"] = "url"
+    path: str = ""      # URL файла CSV/JSONL
     fmt: Literal["auto", "csv", "jsonl", "json"] = "auto"
     fields: FieldMap = Field(default_factory=FieldMap)
     enabled: bool = True
     limit: int = 100
     fixture: str | None = None
+
+
+class CrawlSpec(BaseModel):
+    source_id: str
+    start_url: str
+    enabled: bool = True
+    max_pages: int = 50
+    fixture: str | None = None  # для offline-режима (не используется)
 
 
 def _load_yaml(path: Path) -> dict:
@@ -170,3 +176,12 @@ def load_dataset_specs(path: str | None = None) -> list[DatasetSpec]:
         return []
     data = _load_yaml(p)
     return [DatasetSpec.model_validate(item) for item in data.get("datasets", [])]
+
+
+def load_crawl_specs(path: str | None = None) -> list[CrawlSpec]:
+    settings = get_settings()
+    p = Path(path) if path else settings.config_dir / "crawl.yaml"
+    if not p.exists():
+        return []
+    data = _load_yaml(p)
+    return [CrawlSpec.model_validate(item) for item in data.get("crawl", [])]

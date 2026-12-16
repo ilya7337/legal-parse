@@ -175,20 +175,19 @@ class AnomalyDetector:
                 hits.append(hit)
                 metrics.update(hit.metrics)
 
-        # 2. Статистика по истории источника
+        # 2. Статистика по истории источника (только слишком короткие)
         hist = history or []
         if len(hist) >= self.min_history:
             med_w, sd_w = _stats([h.word_count for h in hist])
             z_w = _z(doc.word_count, med_w, sd_w)
             metrics["z_words"] = round(z_w, 2)
-            if abs(z_w) >= self.z_threshold:
-                direction = "длиннее" if z_w > 0 else "короче"
+            if z_w <= -self.z_threshold:
                 hits.append(
                     RuleHit(
-                        rule="length_outlier",
+                        rule="length_too_short",
                         explanation=(
-                            f"Аномальная длина для этого источника: {doc.word_count} слов, "
-                            f"что {direction} обычного (медиана {med_w:.0f}, z={z_w:+.1f})"
+                            f"Слишком короткий текст для этого источника: {doc.word_count} слов, "
+                            f"что короче обычного (медиана {med_w:.0f}, z={z_w:+.1f})"
                         ),
                         weight=min(2.0, abs(z_w) / self.z_threshold),
                         metrics={"z_words": round(z_w, 2), "median_words": med_w},
@@ -217,12 +216,12 @@ class AnomalyDetector:
             if profile.median_chars and profile.stdev_chars:
                 z_c = _z(doc.char_count, profile.median_chars, profile.stdev_chars)
                 metrics["z_chars_corpus"] = round(z_c, 2)
-                if abs(z_c) >= self.z_threshold:
+                if z_c <= -self.z_threshold:
                     hits.append(
                         RuleHit(
-                            rule="corpus_length_outlier",
+                            rule="corpus_length_too_short",
                             explanation=(
-                                f"Длина текста нетипична для корпуса: {doc.char_count} симв. "
+                                f"Слишком короткий текст для корпуса: {doc.char_count} симв. "
                                 f"против медианы {profile.median_chars:.0f} (z={z_c:+.1f})"
                             ),
                             weight=1.0,

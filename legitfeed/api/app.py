@@ -10,19 +10,28 @@
     GET  /api/dataset/preview          — первые N строк датасета
     GET  /api/dataset/quality          — отчёт качества датасета
     GET  /api/dataset/download/{name}  — скачать артефакт датасета
-    POST /api/pipeline/run             — запустить пайплайн (offline по умолчанию)
+    GET  /api/configs                  — список редактируемых YAML-конфигов
+    GET  /api/configs/{name}           — прочитать конфиг (+ revision)
+    PUT  /api/configs/{name}           — полностью заменить конфиг (валидация + revision)
+    POST /api/configs/{name}/items     — добавить элемент в список
+    PATCH /api/configs/{name}/items/{item_id} — точечно обновить элемент
+    DELETE /api/configs/{name}/items/{item_id} — удалить элемент
+    GET  /api/configs/schemas          — JSON-схемы моделей (для форм фронтенда)
+    POST /api/pipeline/run             — запустить пайплайн (выбор этапов/типов/источников)
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from config.settings import get_settings
 from legitfeed import __version__
+from legitfeed.api import configs as cfg_service
 from legitfeed.storage.repository import Repository
 
 app = FastAPI(
@@ -37,8 +46,30 @@ router = APIRouter(prefix="/api")
 _repo = Repository()
 
 
+# ---------- обработчики ошибок сервиса конфигов ----------
+
+
+@app.exception_handler(cfg_service.ConfigNotFound)
+async def _cfg_not_found(_: Request, exc: cfg_service.ConfigNotFound) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+@app.exception_handler(cfg_service.ConfigConflict)
+async def _cfg_conflict(_: Request, exc: cfg_service.ConfigConflict) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(cfg_service.ConfigValidationError)
+async def _cfg_validation(_: Request, exc: cfg_service.ConfigValidationError) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={"detail": str(exc), "errors": exc.errors},
+    )
+
+
 def get_repo() -> Repository:
     return _repo
+
 
 
 @app.get("/health")
@@ -70,6 +101,10 @@ def index() -> str:
         <li><code>GET /api/anomalies?only=true</code></li>
         <li><code>GET /api/dataset/preview</code></li>
         <li><code>GET /api/dataset/quality</code></li>
+        <li><code>GET /api/configs</code> — редактируемые конфиги</li>
+        <li><code>GET /api/configs/{{name}}</code></li>
+        <li><code>PUT /api/configs/{{name}}?revision=...</code></li>
+        <li><code>PATCH /api/configs/{{name}}/items/{{item_id}}</code></li>
         <li><code>POST /api/pipeline/run</code></li>
       </ul>
     </body></html>
@@ -156,7 +191,20 @@ def pipeline_run(
     offline: bool = True,
     strict_audit: bool = True,
     stages: str | None = None,
+    collect_types: str | None = None,
+    source_ids: str | None = None,
+    live_log: bool = False,
 ) -> dict:
+    """Запустить пайплайн.
+
+    Args:
+        offline: без выхода в сеть (фикстуры) — по умолчанию True.
+        strict_audit: требовать правовой аудит источника.
+        stages: этапы через запятую (audit,collect,clean,detect,dataset).
+        collect_types: типы сбора через запятую (rss,api,pages,datasets,crawl).
+        source_ids: ограничить источники списком source_id через запятую.
+        live_log: вернуть live-лог сбора (url, status, title) в ответе.
+    """
     import os
 
     from config.settings import reset_settings_cache
@@ -166,11 +214,122 @@ def pipeline_run(
 
     from legitfeed.pipeline.runner import Pipeline
 
-    stage_tuple = tuple(s.strip() for s in stages.split(",")) if stages else (
+    stage_tuple = tuple(s.strip() for s in stages.split(",") if s.strip()) if stages else (
         "audit", "collect", "clean", "detect", "dataset"
     )
-    result = Pipeline().run(stages=stage_tuple, strict_audit=strict_audit)
-    return result.summary()
+    type_list = [s.strip() for s in collect_types.split(",") if s.strip()] if collect_types else None
+    allowed_ids = {s.strip() for s in source_ids.split(",") if s.strip()} if source_ids else None
+
+    live_events: list[dict] = []
+
+    def _live(url, status, title) -> None:  # noqa: ANN001 - колбэк пайплайна
+        live_events.append({"url": url, "status": status, "title": title})
+
+    pipeline = Pipeline()
+    if allowed_ids:
+        pipeline = _restrict_sources(pipeline, allowed_ids)
+
+    result = pipeline.run(
+        stages=stage_tuple,
+        strict_audit=strict_audit,
+        collect_types=type_list,
+        live_callback=_live if live_log else None,
+    )
+    summary = result.summary()
+    summary["live_log"] = live_events if live_log else None
+    return summary
+
+
+def _restrict_sources(pipeline, allowed_ids: set[str]):
+    """Оставить в реестре/спецификациях только выбранные source_id."""
+    from legitfeed.collect.specs import (
+        load_api_specs,
+        load_crawl_specs,
+        load_dataset_specs,
+        load_page_specs,
+    )
+    from legitfeed.legal.registry import SourceRegistry
+
+    registry = pipeline.registry
+    sources = {sid: s for sid, s in registry.sources.items() if sid in allowed_ids}
+    feeds = [f for f in registry.feeds if f.source_id in allowed_ids]
+    pipeline.registry = SourceRegistry(sources, feeds)
+
+    # Спецификации API/страниц/датасетов/краула загружаются внутри пайплайна:
+    # подменяем загрузчики, чтобы «лишние» источники не собирались.
+    loaders = {
+        "load_api_specs": lambda: [s for s in load_api_specs() if s.source_id in allowed_ids],
+        "load_page_specs": lambda: [s for s in load_page_specs() if s.source_id in allowed_ids],
+        "load_dataset_specs": lambda: [s for s in load_dataset_specs() if s.source_id in allowed_ids],
+        "load_crawl_specs": lambda: [s for s in load_crawl_specs() if s.source_id in allowed_ids],
+    }
+    pipeline._spec_loaders = loaders
+    return pipeline
+
+
+# ---------- конфиги (editable YAML) ----------
+
+
+@router.get("/configs")
+def configs_list() -> list[dict]:
+    """Список редактируемых конфигов с ревизией и количеством элементов."""
+    return cfg_service.list_configs()
+
+
+@router.get("/configs/schemas")
+def configs_schemas() -> dict[str, Any]:
+    """JSON-схемы моделей конфигов (для автогенерации форм на фронтенде)."""
+    return cfg_service.describe_models()
+
+
+@router.get("/configs/{name}")
+def configs_get(name: str) -> dict:
+    """Прочитать конфиг: list-конфиги -> items, legal_policy -> data."""
+    return cfg_service.get_config(name)
+
+
+@router.put("/configs/{name}")
+def configs_replace(
+    name: str,
+    payload: dict = Body(...),
+    revision: str | None = Query(None, description="ревизия из GET (оптимистичная блокировка)"),
+) -> dict:
+    """Полностью заменить конфиг. Тело: ``{"items": [...]}``, список или объект (legal_policy)."""
+    return cfg_service.replace_config(name, payload, revision=revision)
+
+
+@router.patch("/configs/{name}")
+def configs_patch_object(
+    name: str,
+    patch: dict = Body(...),
+    revision: str | None = Query(None, description="ревизия из GET (оптимистичная блокировка)"),
+) -> dict:
+    """Точечно обновить объект-конфиг (``legal_policy``): ``{"attribution": {...}}``."""
+    return cfg_service.patch_item(name, "", patch, revision=revision)
+
+
+@router.post("/configs/{name}/items", status_code=201)
+def configs_create_item(name: str, item: dict = Body(...)) -> dict:
+    """Добавить элемент в список конфига (с валидацией моделью пайплайна)."""
+    return cfg_service.create_item(name, item)
+
+
+@router.patch("/configs/{name}/items/{item_id}")
+def configs_patch_item(
+    name: str,
+    item_id: str,
+    patch: dict = Body(...),
+    revision: str | None = Query(None, description="ревизия из GET (оптимистичная блокировка)"),
+) -> dict:
+    """Обновить поля элемента, например ``{"enabled": false}``."""
+    return cfg_service.patch_item(name, item_id, patch, revision=revision)
+
+
+@router.delete("/configs/{name}/items/{item_id}")
+def configs_delete_item(name: str, item_id: str) -> dict:
+    """Удалить элемент из списка конфига."""
+    return cfg_service.delete_item(name, item_id)
+
 
 
 app.include_router(router)

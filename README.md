@@ -23,7 +23,8 @@ MVP-система мониторинга классифицированных �
 | 5 | Разметка и датасет | `legitfeed.dataset.builder` | weak-supervision разметка, валидация Pandas, экспорт JSONL/CSV + отчёт качества |
 
 Плюс:
-- `legitfeed.api` — FastAPI: статус пайплайна, документы, аномалии, скачивание датасета;
+- `legitfeed.api` — FastAPI: статус пайплайна, документы, аномалии, скачивание датасета,
+  редактирование YAML-конфигов и запуск парсинга выбранных источников;
 - `legitfeed.scheduler` — APScheduler: непрерывный мониторинг по расписанию;
 - `legitfeed.legal.auditor_report` — генерация Markdown-отчёта правового аудита.
 
@@ -166,6 +167,57 @@ topic_label, label, anomaly_score, anomaly_reasons, split`.
 ```bash
 pytest -q
 pytest --cov=legitfeed --cov-report=term-missing
+```
+
+### Редактирование конфигов и запуск парсинга через API
+
+FastAPI умеет читать и изменять YAML-конфиги из `config/` (валидация моделями
+пайплайна до записи, оптимистичная блокировка по `revision`, атомарная запись):
+
+| Метод | Путь | Назначение |
+|-------|------|------------|
+| GET | `/api/configs` | список конфигов: `name`, `revision`, `count`, `ids`, `doc` |
+| GET | `/api/configs/{name}` | конфиг целиком: `items` для списков, `data` для `legal_policy` |
+| GET | `/api/configs/schemas` | JSON-схемы pydantic-моделей (для генерации форм) |
+| PUT | `/api/configs/{name}?revision=...` | полная замена (`{"items": [...]}` или объект) |
+| POST | `/api/configs/{name}/items` | добавить элемент в список |
+| PATCH | `/api/configs/{name}/items/{item_id}?revision=...` | обновить поля элемента (например, `{"enabled": false}`) |
+| PATCH | `/api/configs/{name}?revision=...` | точечно обновить объект-конфиг (`legal_policy`) |
+| DELETE | `/api/configs/{name}/items/{item_id}` | удалить элемент |
+
+Имена конфигов (`name`): `sources`, `feeds`, `apis`, `pages`, `datasets`, `crawl`,
+`legal_policy`. Идентификатор элемента (`item_id`) — `id` для `sources` и
+`source_id` для остальных списков. Ошибки: `404` — нет конфига/элемента,
+`409` — устаревшая `revision`, `422` — ошибка валидации (`errors` с полями).
+После записи кэши конфигов сбрасываются — пайплайн сразу видит изменения.
+
+Запуск парсинга с выбором этапов/типов/источников:
+
+```
+POST /api/pipeline/run?offline=true&strict_audit=true
+     &stages=audit,collect,clean,detect,dataset
+     &collect_types=rss,api,pages,datasets,crawl
+     &source_ids=wikipedia_ml,peps_python
+     &live_log=true
+```
+
+`live_log=true` добавляет в ответ `live_log` — список `{url, status, title}`
+по каждой обработанной записи.
+
+Пример (PowerShell):
+
+```powershell
+# прочитать фиды + ревизию
+$c = Invoke-RestMethod http://127.0.0.1:8000/api/configs/feeds
+
+# выключить конкретный фид
+Invoke-RestMethod -Method Patch `
+  "http://127.0.0.1:8000/api/configs/feeds/items/opendata_habr?revision=$($c.revision)" `
+  -ContentType application/json -Body '{"enabled": false}'
+
+# запустить сбор только RSS-фидов
+Invoke-RestMethod -Method Post `
+  "http://127.0.0.1:8000/api/pipeline/run?offline=true&collect_types=rss&live_log=true"
 ```
 
 Покрытие: robots.txt-парсер (включая RFC 9309-кейсы и wildcard), rate limiter,

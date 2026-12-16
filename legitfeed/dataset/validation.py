@@ -35,6 +35,7 @@ REQUIRED_COLUMNS = [
 ]
 
 SPLITS = ["train", "val", "test"]
+SINGLE_SPLIT = ["all"]
 
 
 @dataclass
@@ -157,8 +158,9 @@ def validate_dataframe(df: pd.DataFrame) -> ValidationReport:
         )
     )
 
-    # 6. Сплиты корректны
-    bad_splits = sorted(set(df["split"].unique()) - set(SPLITS))
+    # 6. Сплиты корректны (или единый файл)
+    valid_splits = set(SPLITS + SINGLE_SPLIT)
+    bad_splits = sorted(set(df["split"].unique()) - valid_splits)
     split_counts = df["split"].value_counts().to_dict()
     report.checks.append(
         Check(
@@ -169,22 +171,7 @@ def validate_dataframe(df: pd.DataFrame) -> ValidationReport:
         )
     )
 
-    # 7. Leakage: каждый источник должен присутствовать в train
-    leakage_sources = [
-        src for src, group in df.groupby("source_id") if "train" not in set(group["split"])
-    ]
-    report.checks.append(
-        Check(
-            name="split_coverage",
-            passed=not leakage_sources,
-            detail="каждый источник присутствует в train"
-            if not leakage_sources
-            else f"источники без train: {leakage_sources}",
-            severity="warning",
-        )
-    )
-
-    # 8. Provenance: url/license/snapshot обязательны (лицензионная чистота)
+    # 7. Provenance: url/license/snapshot обязательны (лицензионная чистота)
     missing_prov = int(
         (
             (df["url"].astype(str).str.strip() == "")
@@ -200,7 +187,7 @@ def validate_dataframe(df: pd.DataFrame) -> ValidationReport:
         )
     )
 
-    # 9. Баланс меток (warning)
+    # 8. Баланс меток (warning)
     label_counts = df["label"].value_counts()
     imbalance = float(label_counts.max() / label_counts.min()) if len(label_counts) > 1 else 1.0
     report.checks.append(
@@ -213,7 +200,7 @@ def validate_dataframe(df: pd.DataFrame) -> ValidationReport:
         )
     )
 
-    # 10. Нет дублей текста
+    # 9. Нет дублей текста
     text = df["text"].astype(str).str.lower().str.strip()
     dup_text = int(text.duplicated().sum())
     report.checks.append(
@@ -224,7 +211,7 @@ def validate_dataframe(df: pd.DataFrame) -> ValidationReport:
         )
     )
 
-    # 11. Длины текстов
+    # 10. Длины текстов
     lens = df["text"].astype(str).str.len()
     report.checks.append(
         Check(

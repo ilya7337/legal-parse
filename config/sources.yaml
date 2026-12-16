@@ -19,152 +19,166 @@
 # ! strict не собирается: см. legal_policy.yaml -> require_source_audit.
 
 sources:
-  - id: opendata_habr
-    name: "Хабр — Habr Hub: Разработка"
-    feed_url: "https://habr.com/ru/rss/hub/develop/"
-    site_url: "https://habr.com"
-    license: "Habr ToS: персональное некоммерческое использование, RSS разрешён"
-    license_url: "https://habr.com/ru/docs/help/rules/"
-    tos_allow_feed: true
-    contains_personal_data: false
-    rate_limit_rps: 0.2
-    min_delay_seconds: 5.0
-    categories: [big_data, ai, engineering]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
-
-  - id: python_insider
-    name: "Python Insider (python.org)"
-    feed_url: "https://feeds.feedburner.com/PythonInsider"
-    site_url: "https://pythoninsider.blogspot.com"
-    license: "CC BY 4.0 (блог Python Software Foundation)"
-    license_url: "https://www.python.org/community/"
-    tos_allow_feed: true
-    contains_personal_data: false
-    rate_limit_rps: 0.2
-    min_delay_seconds: 5.0
-    categories: [python, engineering]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
-
-  - id: arxiv_cs_lg
-    name: "arXiv cs.LG (Machine Learning)"
-    feed_url: "http://export.arxiv.org/rss/cs.LG"
-    site_url: "https://arxiv.org"
-    license: "arXiv API/Feeds — publicly available, arXiv non-exclusive license"
-    license_url: "https://info.arxiv.org/help/api/tou.html"
-    tos_allow_feed: true
-    contains_personal_data: false
-    rate_limit_rps: 0.33
-    min_delay_seconds: 3.0
-    categories: [ai, machine_learning, nlp]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
-
-  - id: opendata_ria
-    name: "РИА Новости — RSS (пример НЕодобренного источника)"
-    feed_url: "https://ria.ru/export/rss2/archive/index.xml"
-    site_url: "https://ria.ru"
-    license: "ToS ограничивает автоматизированный сбор — требуется договор"
-    license_url: "https://ria.ru/docs/about/copyright.html"
-    tos_allow_feed: false
-    contains_personal_data: true
-    rate_limit_rps: 0.1
-    min_delay_seconds: 10.0
-    categories: [news]
-    approved_by: ""
-    approved_at: ""
-
-  - id: github_psf_issues
-    name: "GitHub API — psf/requests (issues)"
-    kind: api
-    site_url: "https://api.github.com"
-    license: "GitHub API ToS: публичный API с rate limiting; contents issues — материалы авторов"
-    license_url: "https://docs.github.com/en/site-policy"
-    tos_allow_feed: true
-    contains_personal_data: false
-    rate_limit_rps: 0.5
-    min_delay_seconds: 2.0
-    categories: [python, engineering]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
-
-  - id: hn_algolia
-    name: "Hacker News Algolia API"
-    kind: api
-    site_url: "http://hn.algolia.com"
-    license: "HN Algolia API публичный; контент по правилам Hacker News"
-    license_url: "https://news.ycombinator.com/newsguidelines.html"
-    tos_allow_feed: true
-    contains_personal_data: false
-    rate_limit_rps: 0.5
-    min_delay_seconds: 2.0
-    categories: [engineering, news]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
-
-  - id: gitlab_api
-    name: "GitLab API — публичные проекты (пример платного API по токену)"
-    kind: api
-    site_url: "https://gitlab.com"
-    license: "GitLab API: доступ по персональному токену; публичные данные проектов"
-    license_url: "https://docs.gitlab.com/api/"
-    tos_allow_feed: true
-    contains_personal_data: false
-    rate_limit_rps: 0.5
-    min_delay_seconds: 2.0
-    categories: [engineering, git]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
-
-  - id: peps_python
-    name: "PEP — Python Enhancement Proposals"
-    kind: page
-    site_url: "https://peps.python.org"
-    license: "PSF: тексты PEP свободно распространяются"
-    license_url: "https://peps.python.org/pep-0001/"
-    tos_allow_feed: true
-    contains_personal_data: false
-    rate_limit_rps: 0.5
-    min_delay_seconds: 2.0
-    categories: [python, engineering]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
-
-  - id: wikipedia_ml
-    name: "Wikipedia — Machine learning"
-    kind: page
-    site_url: "https://en.wikipedia.org"
-    license: "CC BY-SA 4.0"
-    license_url: "https://en.wikipedia.org/wiki/Wikipedia:Text_of_the_Creative_Commons_Attribution-ShareAlike_4.0_International_License"
-    tos_allow_feed: true
-    contains_personal_data: false
-    rate_limit_rps: 0.5
-    min_delay_seconds: 2.0
-    categories: [ai, machine_learning]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
-
-  - id: opendata_articles
-    name: "Открытый датасет статей (CSV, CC0)"
-    kind: dataset
-    site_url: "https://opendata.example.org"
-    license: "CC0 1.0 (public domain)"
-    license_url: "https://creativecommons.org/publicdomain/zero/1.0/"
-    tos_allow_feed: true
-    contains_personal_data: false
-    categories: [general, dataset]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
-
-  - id: opendata_news
-    name: "Открытый датасет новостей (JSONL, CC BY 4.0)"
-    kind: dataset
-    site_url: "https://opendata.example.org"
-    license: "CC BY 4.0"
-    license_url: "https://creativecommons.org/licenses/by/4.0/"
-    tos_allow_feed: true
-    contains_personal_data: false
-    categories: [news, dataset]
-    approved_by: "legal-review"
-    approved_at: "2025-11-01"
+- id: opendata_habr
+  name: 'Хабр — Habr Hub: Разработка'
+  feed_url: https://habr.com/ru/rss/hub/develop/
+  site_url: https://habr.com
+  license: 'Habr ToS: персональное некоммерческое использование, RSS разрешён'
+  license_url: https://habr.com/ru/docs/help/rules/
+  tos_allow_feed: true
+  contains_personal_data: false
+  rate_limit_rps: 0.2
+  min_delay_seconds: 5.0
+  categories:
+  - big_data
+  - ai
+  - engineering
+  approved_by: legal-review
+  approved_at: '2025-11-01'
+- id: python_insider
+  name: Python Insider (python.org)
+  feed_url: https://feeds.feedburner.com/PythonInsider
+  site_url: https://pythoninsider.blogspot.com
+  license: CC BY 4.0 (блог Python Software Foundation)
+  license_url: https://www.python.org/community/
+  tos_allow_feed: true
+  contains_personal_data: false
+  rate_limit_rps: 0.2
+  min_delay_seconds: 5.0
+  categories:
+  - python
+  - engineering
+  approved_by: legal-review
+  approved_at: '2025-11-01'
+- id: arxiv_cs_lg
+  name: arXiv cs.LG (Machine Learning)
+  feed_url: http://export.arxiv.org/rss/cs.LG
+  site_url: https://arxiv.org
+  license: arXiv API/Feeds — publicly available, arXiv non-exclusive license
+  license_url: https://info.arxiv.org/help/api/tou.html
+  tos_allow_feed: true
+  contains_personal_data: false
+  rate_limit_rps: 0.33
+  min_delay_seconds: 3.0
+  categories:
+  - ai
+  - machine_learning
+  - nlp
+  approved_by: legal-review
+  approved_at: '2025-11-01'
+- id: opendata_ria
+  name: РИА Новости — RSS (пример НЕодобренного источника)
+  feed_url: https://ria.ru/export/rss2/archive/index.xml
+  site_url: https://ria.ru
+  license: ToS ограничивает автоматизированный сбор — требуется договор
+  license_url: https://ria.ru/docs/about/copyright.html
+  tos_allow_feed: false
+  contains_personal_data: true
+  rate_limit_rps: 0.1
+  min_delay_seconds: 10.0
+  categories:
+  - news
+  approved_by: ''
+  approved_at: ''
+- id: github_psf_issues
+  name: GitHub API — psf/requests (issues)
+  kind: api
+  site_url: https://api.github.com
+  license: 'GitHub API ToS: публичный API с rate limiting; contents issues — материалы
+    авторов'
+  license_url: https://docs.github.com/en/site-policy
+  tos_allow_feed: true
+  contains_personal_data: false
+  rate_limit_rps: 0.5
+  min_delay_seconds: 2.0
+  categories:
+  - python
+  - engineering
+  approved_by: legal-review
+  approved_at: '2025-11-01'
+- id: hn_algolia
+  name: Hacker News Algolia API
+  kind: api
+  site_url: http://hn.algolia.com
+  license: HN Algolia API публичный; контент по правилам Hacker News
+  license_url: https://news.ycombinator.com/newsguidelines.html
+  tos_allow_feed: true
+  contains_personal_data: false
+  rate_limit_rps: 0.5
+  min_delay_seconds: 2.0
+  categories:
+  - engineering
+  - news
+  approved_by: legal-review
+  approved_at: '2025-11-01'
+- id: gitlab_api
+  name: GitLab API — публичные проекты (пример платного API по токену)
+  kind: api
+  site_url: https://gitlab.com
+  license: 'GitLab API: доступ по персональному токену; публичные данные проектов'
+  license_url: https://docs.gitlab.com/api/
+  tos_allow_feed: true
+  contains_personal_data: false
+  rate_limit_rps: 0.5
+  min_delay_seconds: 2.0
+  categories:
+  - engineering
+  - git
+  approved_by: legal-review
+  approved_at: '2025-11-01'
+- id: peps_python
+  name: PEP — Python Enhancement Proposals
+  kind: page
+  site_url: https://peps.python.org
+  license: 'PSF: тексты PEP свободно распространяются'
+  license_url: https://peps.python.org/pep-0001/
+  tos_allow_feed: true
+  contains_personal_data: false
+  rate_limit_rps: 0.5
+  min_delay_seconds: 2.0
+  categories:
+  - python
+  - engineering
+  approved_by: legal-review
+  approved_at: '2025-11-01'
+- id: wikipedia_ml
+  name: Wikipedia — Machine learning
+  kind: page
+  site_url: https://en.wikipedia.org
+  license: CC BY-SA 4.0
+  license_url: https://en.wikipedia.org/wiki/Wikipedia:Text_of_the_Creative_Commons_Attribution-ShareAlike_4.0_International_License
+  tos_allow_feed: true
+  contains_personal_data: false
+  rate_limit_rps: 0.5
+  min_delay_seconds: 2.0
+  categories:
+  - ai
+  - machine_learning
+  approved_by: legal-review
+  approved_at: '2025-11-01'
+- id: opendata_articles
+  name: Открытый датасет статей (CSV, CC0)
+  kind: dataset
+  site_url: https://opendata.example.org
+  license: CC0 1.0 (public domain)
+  license_url: https://creativecommons.org/publicdomain/zero/1.0/
+  tos_allow_feed: true
+  contains_personal_data: false
+  categories:
+  - general
+  - dataset
+  approved_by: legal-review
+  approved_at: '2025-11-01'
+- id: opendata_news
+  name: Открытый датасет новостей (JSONL, CC BY 4.0)
+  kind: dataset
+  site_url: https://opendata.example.org
+  license: CC BY 4.0
+  license_url: https://creativecommons.org/licenses/by/4.0/
+  tos_allow_feed: true
+  contains_personal_data: false
+  categories:
+  - news
+  - dataset
+  approved_by: legal-review
+  approved_at: '2025-11-01'

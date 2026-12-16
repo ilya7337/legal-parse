@@ -19,7 +19,7 @@ class Source(BaseModel):
     id: str
     name: str
     kind: str = "feed"  # feed | api | page | dataset
-    feed_url: HttpUrl | None = None
+    feed_url: str | None = None
     site_url: HttpUrl
     license: str
     license_url: str | None = None
@@ -30,6 +30,13 @@ class Source(BaseModel):
     categories: list[str] = Field(default_factory=list)
     approved_by: str = ""
     approved_at: str = ""
+
+    @field_validator("feed_url")
+    @classmethod
+    def _feed_url_or_empty(cls, v: str | None) -> str | None:
+        if v is None or v == "":
+            return None
+        return v
 
     @field_validator("id")
     @classmethod

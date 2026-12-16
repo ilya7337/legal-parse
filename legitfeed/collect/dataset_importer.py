@@ -1,8 +1,9 @@
-"""Импорт готовых датасетов: локальные файлы, файлы по URL, HuggingFace.
+"""Импорт готовых датасетов из URL (CSV/JSONL).
 
-Политика: у датасета обязана быть лицензия (проверяется аудитом), robots.txt
-не применяется (это не краулинг страницы). Записи приводятся к RawItem и дальше
-проходят общий конвейер очистки/аномалий/разметки.
+Принципы:
+- Только URL (локальные файлы и HuggingFace удалены)
+- Автоматическая валидация данных при загрузке
+- Live-отчёт: печатает статус после каждой записи
 """
 
 from __future__ import annotations
@@ -10,9 +11,12 @@ from __future__ import annotations
 import csv
 import io
 import json as _json
+import logging
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
-from config.settings import PROJECT_ROOT, Settings, get_settings
+from config.settings import Settings, get_settings
 from legitfeed.collect.feed_collector import CollectionResult, CollectionStats, load_fixture
 from legitfeed.collect.http_client import PoliteHttpClient
 from legitfeed.collect.specs import DatasetSpec, parse_datetime, resolve_path
@@ -21,8 +25,34 @@ from legitfeed.legal.policy import LegalPolicy, load_policy
 from legitfeed.legal.registry import Source
 from legitfeed.models import RawItem, text_hash
 
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ImportStats:
+    """Статистика импорта датасета."""
+    source_id: str
+    rows_fetched: int = 0
+    rows_valid: int = 0
+    rows_invalid: int = 0
+    items_collected: int = 0
+    started_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
+    finished_at: str = ""
+
+    def as_dict(self) -> dict:
+        return {
+            "source_id": self.source_id,
+            "rows_fetched": self.rows_fetched,
+            "rows_valid": self.rows_valid,
+            "rows_invalid": self.rows_invalid,
+            "items_collected": self.items_collected,
+            "started_at": self.started_at,
+            "finished_at": self.finished_at,
+        }
+
 
 def _detect_fmt(spec: DatasetSpec, text: str | None = None) -> str:
+    """Определяет формат по расширению или содержимому."""
     if spec.fmt != "auto":
         return spec.fmt
     suffix = (spec.path or "").lower().split("?")[0]
@@ -36,6 +66,7 @@ def _detect_fmt(spec: DatasetSpec, text: str | None = None) -> str:
 
 
 def parse_rows(text: str, fmt: str) -> list[dict]:
+    """Парсит текст в список dict."""
     if fmt == "jsonl":
         return [_json.loads(line) for line in text.splitlines() if line.strip()]
     if fmt == "json":
@@ -61,6 +92,7 @@ def _s(value) -> str:
 
 
 def to_raw_item(row: dict, source: Source, spec: DatasetSpec) -> RawItem | None:
+    """Конвертирует строку датасета в RawItem."""
     f = spec.fields
     title = _s(resolve_path(row, f.title))
     text = _s(resolve_path(row, f.text))
@@ -89,7 +121,7 @@ def to_raw_item(row: dict, source: Source, spec: DatasetSpec) -> RawItem | None:
 
 
 class DatasetImporter:
-    """Загрузка готовых датасетов без краулинга (robots пропущен, лицензия обязательна)."""
+    """Загрузка готовых датасетов из URL (CSV/JSONL)."""
 
     def __init__(
         self,
@@ -104,76 +136,75 @@ class DatasetImporter:
         self.robots_fetcher = robots_fetcher
 
     def _fetch_rows(self, spec: DatasetSpec) -> list[dict]:
-        if spec.source_type == "local":
-            p = Path(spec.path)
-            if not p.is_absolute():
-                p = PROJECT_ROOT / p
-            if not p.exists():
-                raise FileNotFoundError(f"dataset file not found: {p}")
-            text = p.read_text(encoding="utf-8-sig")
-            return parse_rows(text, _detect_fmt(spec, text))
-
-        if spec.source_type == "url":
-            text: str | None = None
-            if not self.settings.offline:
-                result = self.client.get(spec.path)
-                if result.ok:
-                    text = result.text
-            if text is None and spec.fixture:
-                text = load_fixture(spec.fixture)
-            if text is None:
-                raise RuntimeError("URL-датасет недоступен (offline без fixture)")
-            return parse_rows(text, _detect_fmt(spec, text))
-
-        if spec.source_type == "huggingface":
-            try:
-                from datasets import load_dataset
-            except ImportError as exc:
-                raise ImportError(
-                    "Для импорта из HuggingFace установите `datasets` (`pip install datasets`)"
-                ) from exc
-            ds = load_dataset(spec.name, split=spec.split)
-            return [dict(row) for row in ds]
-
-        raise ValueError(f"unknown source_type: {spec.source_type}")
+        """Загружает rows из URL."""
+        text: str | None = None
+        if not self.settings.offline:
+            result = self.client.get(spec.path)
+            if result.ok:
+                text = result.text
+        if text is None and spec.fixture:
+            text = load_fixture(spec.fixture)
+        if text is None:
+            raise RuntimeError("URL-датасет недоступен (offline без fixture)")
+        return parse_rows(text, _detect_fmt(spec, text))
 
     def collect_one(
-        self, spec: DatasetSpec, source: Source
-    ) -> tuple[list[RawItem], AuditResult, CollectionStats]:
+        self, spec: DatasetSpec, source: Source, live_callback=None
+    ) -> tuple[list[RawItem], AuditResult, ImportStats]:
+        """Сбор одного датасета из URL."""
         audit = audit_source(
             source, paths=[], check_robots=False, policy=self.policy,
             robots_fetcher=self.robots_fetcher, strict=True,
         )
-        stats = CollectionStats(source_id=source.id)
+        stats = ImportStats(source_id=source.id)
         if not audit.allowed:
-            stats.status = "denied"
-            stats.error = "; ".join(audit.reasons) or "denied by legal audit"
+            stats.rows_invalid = 1
+            stats.finished_at = datetime.now(UTC).isoformat(timespec="seconds")
             return [], audit, stats
 
         try:
             rows = self._fetch_rows(spec)
-        except Exception as exc:  # noqa: BLE001 - любая ошибка загрузки в журнал
-            stats.status = "error"
-            stats.error = f"{type(exc).__name__}: {exc}"
+        except Exception as exc:  # noqa: BLE001
+            stats.rows_invalid = 1
+            stats.finished_at = datetime.now(UTC).isoformat(timespec="seconds")
             return [], audit, stats
 
+        stats.rows_fetched = len(rows)
         if spec.limit > 0:
             rows = rows[: spec.limit]
 
         items: list[RawItem] = []
-        for row in rows:
-            item = to_raw_item(row, source, spec)
-            if item is not None:
-                items.append(item)
-        stats.items = len(items)
+        for i, row in enumerate(rows):
+            try:
+                item = to_raw_item(row, source, spec)
+                if item is not None:
+                    items.append(item)
+                    stats.rows_valid += 1
+                    stats.items_collected += 1
+                    if live_callback:
+                        live_callback(item.link, "collected", item.title or "")
+                else:
+                    stats.rows_invalid += 1
+                    if live_callback:
+                        live_callback(row.get("url", f"row_{i}"), "skipped", "invalid data")
+            except Exception:
+                stats.rows_invalid += 1
+                if live_callback:
+                    live_callback(row.get("url", f"row_{i}"), "failed", "parse error")
+
+        stats.finished_at = datetime.now(UTC).isoformat(timespec="seconds")
         return items, audit, stats
 
-    def collect(self, pairs: list[tuple[DatasetSpec, Source]]) -> CollectionResult:
+    def collect(
+        self,
+        pairs: list[tuple[DatasetSpec, Source]],
+        live_callback=None,
+    ) -> CollectionResult:
         result = CollectionResult()
         for spec, source in pairs:
-            items, audit, stats = self.collect_one(spec, source)
+            items, audit, stats = self.collect_one(spec, source, live_callback=live_callback)
             result.items.extend(items)
             result.audits.append(audit)
-            result.stats.append(stats)
+            result.stats.append(stats.as_dict())
         result.client_stats = dict(self.client.stats)
         return result

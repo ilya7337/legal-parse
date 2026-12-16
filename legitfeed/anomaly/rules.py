@@ -80,6 +80,34 @@ def rule_spam(doc: CleanDoc) -> RuleHit | None:
     )
 
 
+def rule_spam_ml(doc: CleanDoc) -> RuleHit | None:
+    """ML-классификатор спама (SVM + TF-IDF).
+
+    Работает alongside regex-правил: если модель не загружена —
+    правило просто пропускается (не роняет пайплайн).
+    """
+    try:
+        from legitfeed.anomaly.spam_classifier import get_classifier
+
+        clf = get_classifier()
+        pred = clf.predict(doc.text)
+    except Exception:  # noqa: BLE001 — модель не загружена / не обучена
+        return None
+
+    if not pred.is_spam:
+        return None
+    
+    return RuleHit(
+        rule="spam_ml",
+        explanation=(
+            f"ML-классификатор определил спам (уверенность {pred.confidence:.0%}): "
+            f"{pred.reason}"
+        ),
+        weight=1.0,
+        metrics={"ml_spam_confidence": pred.confidence, "ml_reason": pred.reason},
+    )
+
+
 def rule_sensational(doc: CleanDoc) -> RuleHit | None:
     matches = _SENSATIONAL.findall(doc.text)
     if len(matches) < 3:
@@ -117,10 +145,61 @@ def rule_duplicate_flag(doc: CleanDoc) -> RuleHit | None:
     return None
 
 
+def rule_license_check(doc: CleanDoc) -> RuleHit | None:
+    """ML-классификатор лицензии: определяет тип лицензии по тексту.
+
+    Работает alongside других правил: если модель не загружена —
+    правило просто пропускается (не роняет пайплайн).
+    """
+    try:
+        from legitfeed.anomaly.license_classifier import LicenseClassifier
+
+        clf = LicenseClassifier()
+        if not clf.load():
+            return None
+        # Используем summary как прокси для текста лицензии
+        license_text = doc.summary or doc.text
+        pred = clf.predict(license_text)
+    except Exception:  # noqa: BLE001 — модель не загружена / не обучена
+        return None
+
+    # Только если не "allowed" — остальные категории требуют внимания
+    if pred.license_category == "allowed":
+        return None
+
+    # Определяем вес по категории
+    weights = {
+        "forbidden": 2.5,
+        "restricted": 1.5,
+        "unknown": 1.0,
+    }
+    weight = weights.get(pred.license_category, 1.0)
+
+    reasons = "; ".join(pred.reasons[:3])
+    explanation = (
+        f"ML-классификатор определил категорию лицензии: {pred.license_category} "
+        f"(тип: {pred.license_type}, уверенность {pred.confidence:.0%}): {reasons}"
+    )
+
+    return RuleHit(
+        rule="license_ml",
+        explanation=explanation,
+        weight=weight,
+        metrics={
+            "ml_license_category": pred.license_category,
+            "ml_license_type": pred.license_type,
+            "ml_confidence": pred.confidence,
+            "ml_reasons": pred.reasons,
+        },
+    )
+
+
 ALL_RULES = [
     rule_health,
     rule_spam,
+    rule_spam_ml,
     rule_sensational,
     rule_pii_present,
     rule_duplicate_flag,
+    # rule_license_check,
 ]

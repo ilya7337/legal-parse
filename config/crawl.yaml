@@ -1,0 +1,8 @@
+# Краулер: паук для сбора страниц в пределах одного домена.
+# Указываешь start_url — паук сканирует все страницы этого домена.
+
+crawl:
+  - source_id: opendata_habr
+    start_url: "https://habr.com"
+    enabled: true
+    max_pages: 10
